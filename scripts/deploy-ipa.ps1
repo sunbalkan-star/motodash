@@ -99,9 +99,11 @@ while ($true) {
     # アプリを終了すれば Sideloadly はそのまま続きを進める(このスクリプトが終わっても待ち続ける)
     if ($lastChange -and ((Get-Date) - $lastChange).TotalSeconds -gt 180) { throw "進行が 3 分止まっています($($texts[-2]) $($texts[-1]))。iPhone で MotoDash を上にスワイプして終了してください(終了すれば続きが進みます)" }
     $joined = $texts -join "`n"
-    if ($joined -match '(?im)^\s*Done\.?\s*$') { Write-Host '完了(iPhone で MotoDash を開き直してください)'; break }
+    # v0.80 以降は「Done.」を出さずに 100% で終わることがある(100% は成功時にしか出ない)
+    if ($joined -match '(?im)^\s*(Done\.?|100%)\s*$') { Write-Host '完了(iPhone で MotoDash を開き直してください)'; break }
     if ($joined -match '(?i)guru meditation|error|failed') { throw "Sideloadly がエラーを返しました: $(($texts | Select-String -Pattern 'error|failed|guru' -SimpleMatch:$false | Select-Object -First 1))" }
-    $dialogs = Get-Windows | Where-Object { $_.Current.ClassName -ne 'QMainWindow' }
+    # ツールチップ(QTipLabel)とその影(SysShadow)は入力待ちのダイアログではない
+    $dialogs = Get-Windows | Where-Object { $_.Current.ClassName -notin 'QMainWindow', 'QTipLabel', 'SysShadow' }
     foreach ($d in $dialogs) {
         $msg = (@($d.Current.Name) + (Get-Texts $d)) -join ' / '
         if (-not $seen["dlg:$msg"]) { $seen["dlg:$msg"] = 1; Write-Host "ダイアログ: $msg" }
