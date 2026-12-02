@@ -82,6 +82,18 @@ Write-Host "端末: $($devices[0])"
 $start = $main.FindAll($Scope::Descendants, $True_) | Where-Object {
     $_.Current.ControlType.ProgrammaticName -eq 'ControlType.Button' -and $_.Current.Name -eq 'Start' } | Select-Object -First 1
 if (-not $start) { throw 'Start ボタンが見つかりません' }
+# Start 左の名前なしチェックボックス(↻)= 自動更新。オンで入れると Sideloadly Daemon が期限前に自動で再署名する
+$ctrls = @($main.FindAll($Scope::Descendants, $True_) | Where-Object { $_.Current.ControlType.ProgrammaticName -match 'Button|CheckBox' })
+$refresh = $null
+foreach ($c in $ctrls) {
+    if ($c.Equals($start)) { break }
+    if ($c.Current.ControlType.ProgrammaticName -eq 'ControlType.CheckBox' -and -not $c.Current.Name) { $refresh = $c }
+}
+if ($refresh) {
+    $tp = $refresh.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+    if ($tp.Current.ToggleState -ne 'On') { $tp.Toggle() }
+    Write-Host "自動更新: $($tp.Current.ToggleState)"
+} else { Write-Host '自動更新のチェックボックスが見つかりません(登録せずに続行)' }
 $before = Get-Texts $main
 $start.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 Write-Host 'インストール開始'
