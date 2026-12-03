@@ -455,7 +455,7 @@ struct MapDashView: View {
 
     /// カメラから自車までの距離(= 縮尺)。
     ///   通常: 速度連動。2D: 0km/h=500m 〜 120km/h 以上=2400m / 3D: 斜めで前方が遠くまで見えるため 350m 〜 1550m
-    ///   案内中: 次の曲がり角・分岐までのルートが画面の空きに収まる縮尺。曲がり角・分岐が近づいたら通常の 0.7 倍まで寄る
+    ///   案内中: 次の曲がり角・分岐までのルート(最大 5km 先まで)が画面の空きに収まる縮尺。曲がり角・分岐が近づいたら通常の 0.7 倍まで寄る
     ///   これにユーザーの拡大縮小倍率(0.25〜4)を掛け、150m〜300km に収める
     private func cameraDistance(w: CGFloat, h: CGFloat, vy: CGFloat, isPortrait: Bool) -> Double {
         let speedBase = viewMode == .bird3D
@@ -494,7 +494,8 @@ struct MapDashView: View {
         let heading = northUp ? 0 : travelHeading
         var metersPerPoint = 0.0
         for c in points {
-            let d = loc.distance(from: CLLocation(latitude: c.latitude, longitude: c.longitude))
+            // 5km より先の点は 5km の位置とみなす(高速道路などで分岐が遠くても縮小しすぎない)
+            let d = min(5000, loc.distance(from: CLLocation(latitude: c.latitude, longitude: c.longitude)))
             let rel = (Geo.bearing(from: loc.coordinate, to: c) - heading) * .pi / 180
             let forward = d * cos(rel), right = d * sin(rel)
             metersPerPoint = max(metersPerPoint, abs(right) / side,
