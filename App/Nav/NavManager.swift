@@ -59,8 +59,8 @@ final class NavManager: ObservableObject {
     @Published private(set) var stepIndex = 0
     @Published private(set) var distanceToManeuver: Double?
     @Published private(set) var remainingRouteMeters: Double?
-    /// 残りのルート(現在地の最近傍から終点まで・間引いて最大 ≒200 点)。地図の縮尺合わせ用
-    @Published private(set) var remainingRoute: [CLLocationCoordinate2D] = []
+    /// 次の曲がり角・分岐までのルート(現在地の最近傍からステップ終端まで・間引いて最大 ≒200 点)。地図の縮尺合わせ用
+    @Published private(set) var routeToManeuver: [CLLocationCoordinate2D] = []
     @Published private(set) var distanceToDestination: Double?
     @Published private(set) var bearingToDestination: Double = 0
     @Published private(set) var arrived = false
@@ -214,10 +214,12 @@ final class NavManager: ObservableObject {
             remainingRouteMeters = toEnd + steps.dropFirst(stepIndex + 1).reduce(0) { $0 + $1.distance }
         }
 
-        let every = max(1, (routePoints.count - bestSeg) / 200)
-        var rest = Swift.stride(from: bestSeg, to: routePoints.count, by: every).map { routePoints[$0].coordinate }
-        if let last = routePoints.last?.coordinate { rest.append(last) }
-        remainingRoute = rest
+        // 現在ステップの終端(= 次の曲がり角)までの点。終端の点は必ず含める
+        let endIdx = routePointStep.firstIndex(where: { $0 > stepIndex }) ?? routePoints.count
+        let every = max(1, (endIdx - bestSeg) / 200)
+        var rest = Swift.stride(from: bestSeg, to: endIdx, by: every).map { routePoints[$0].coordinate }
+        if endIdx > 0 { rest.append(routePoints[endIdx - 1].coordinate) }
+        routeToManeuver = rest
     }
 
     private func requestRoute(from loc: CLLocation) {
@@ -277,7 +279,7 @@ final class NavManager: ObservableObject {
         stepIndex = 0
         distanceToManeuver = nil
         remainingRouteMeters = nil
-        remainingRoute = []
+        routeToManeuver = []
         isRouting = false
         offRouteCount = 0
     }

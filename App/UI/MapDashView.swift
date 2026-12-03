@@ -455,7 +455,7 @@ struct MapDashView: View {
 
     /// カメラから自車までの距離(= 縮尺)。
     ///   通常: 速度連動。2D: 0km/h=500m 〜 120km/h 以上=2400m / 3D: 斜めで前方が遠くまで見えるため 350m 〜 1550m
-    ///   案内中: 残りのルート全体が画面の空きに収まる縮尺。曲がり角・分岐が近づいたら通常の 0.7 倍まで寄る
+    ///   案内中: 次の曲がり角・分岐までのルートが画面の空きに収まる縮尺。曲がり角・分岐が近づいたら通常の 0.7 倍まで寄る
     ///   これにユーザーの拡大縮小倍率(0.25〜4)を掛け、150m〜300km に収める
     private func cameraDistance(w: CGFloat, h: CGFloat, vy: CGFloat, isPortrait: Bool) -> Double {
         let speedBase = viewMode == .bird3D
@@ -480,13 +480,13 @@ struct MapDashView: View {
         if next != nearManeuver { nearManeuver = next }
     }
 
-    /// 残りのルート(ルートが無ければ目的地)が自車の周りの空きに収まるカメラ距離。案内していなければ nil。
+    /// 次の曲がり角までのルート(ルートが無ければ目的地)が自車の周りの空きに収まるカメラ距離。案内していなければ nil。
     /// 空き = 上はステータスバー、下は下ボックス、左右は端 40pt を除いた範囲(地図の向きに合わせて回して判定)
     private func routeFitDistance(w: CGFloat, h: CGFloat, vy: CGFloat, isPortrait: Bool) -> Double? {
         guard nav.destination != nil, !nav.arrived, let loc = ride.location else { return nil }
-        let points = nav.remainingRoute.isEmpty
+        let points = nav.routeToManeuver.isEmpty
             ? (nav.destination.map { [$0.coordinate] } ?? [])
-            : nav.remainingRoute
+            : nav.routeToManeuver
         guard !points.isEmpty else { return nil }
         let up = Double(h * vy) - (isPortrait ? 110 : 60)
         let down = max(40, Double(h * (1 - vy)) - (isPortrait ? 150 : 130))
@@ -717,7 +717,18 @@ struct MonoMapView: UIViewRepresentable {
         c.lastPitch = pitch
         let camera = MKMapCamera(lookingAtCenter: location.coordinate,
                                  fromDistance: distance, pitch: pitch, heading: heading)
-        map.setCamera(camera, animated: !first)
+        // setCamera(animated:) は毎回短く加減速して止まるため、1Hz の更新では縮尺・位置が段々に動く。
+        // 前回の更新からの間隔をかけて等速で動かし、次の更新まで途切れずに繋げる
+        let interval = min(1.2, max(0.1, Date().timeIntervalSince(c.lastCameraTime)))
+        c.lastCameraTime = Date()
+        if first {
+            map.setCamera(camera, animated: false)
+        } else {
+            UIView.animate(withDuration: interval, delay: 0,
+                           options: [.curveLinear, .beginFromCurrentState, .allowUserInteraction]) {
+                map.camera = camera
+            }
+        }
     }
 
     /// モノクロ用の地図設定。buildings3D=建物・地形の立体表示(対応地域のみ。非対応地域は平面のまま)。
@@ -770,6 +781,7 @@ struct MonoMapView: UIViewRepresentable {
         var lastDistance: Double = 0
         var lastPitch: Double = -1
         var hasCamera = false
+        var lastCameraTime = Date.distantPast
         var buildings3D = false
         var onLongPress: ((CLLocationCoordinate2D) -> Void)?
         var onScale: ((Double) -> Void)?
