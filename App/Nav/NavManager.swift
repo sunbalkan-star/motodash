@@ -36,7 +36,7 @@ struct Waypoint: Identifiable, Codable, Hashable {
 }
 
 /// 案内先
-struct Destination: Codable, Equatable {
+struct Destination: Codable, Hashable {
     var name: String
     var latitude: Double
     var longitude: Double
@@ -78,6 +78,9 @@ final class NavManager: ObservableObject {
     @Published private(set) var waypoints: [Waypoint] = []
     @Published private(set) var waypointsVersion = 0
 
+    // MARK: 検索履歴(検索結果から選んだ目的地。新しい順・最大 20 件)
+    @Published private(set) var history: [Destination] = []
+
     /// 到着とみなす距離(m)
     private let arriveRadius: Double = 40
     /// ステップ終端にこの距離まで近づいたら次のステップへ(m)
@@ -102,6 +105,8 @@ final class NavManager: ObservableObject {
     private var gpxURL: URL { docs.appendingPathComponent("Routes/active.gpx") }
     private static let destinationKey = "nav.destination"
     private static let gpxNameKey = "nav.gpxName"
+    private static let historyKey = "nav.history"
+    private let historyLimit = 20
 
     init() {
         if let data = UserDefaults.standard.data(forKey: Self.destinationKey),
@@ -115,6 +120,10 @@ final class NavManager: ObservableObject {
         if let data = try? Data(contentsOf: gpxURL) {
             gpxRoute = GPXParser.parse(data)
             gpxName = UserDefaults.standard.string(forKey: Self.gpxNameKey)
+        }
+        if let data = UserDefaults.standard.data(forKey: Self.historyKey),
+           let list = try? JSONDecoder().decode([Destination].self, from: data) {
+            history = list
         }
     }
 
@@ -334,6 +343,30 @@ final class NavManager: ObservableObject {
         waypointsVersion += 1
         if let data = try? JSONEncoder().encode(waypoints) {
             try? data.write(to: waypointsURL, options: .atomic)
+        }
+    }
+
+    // MARK: - 検索履歴
+
+    /// 履歴の先頭に入れる。同じ名前で 50m 以内の既存項目は置き換える(選び直すと先頭へ上がる)
+    func addHistory(name: String, coordinate: CLLocationCoordinate2D) {
+        let here = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
+        history.removeAll {
+            $0.name == name && here.distance(from: CLLocation(latitude: $0.latitude, longitude: $0.longitude)) < 50
+        }
+        history.insert(Destination(name: name, latitude: coordinate.latitude, longitude: coordinate.longitude), at: 0)
+        if history.count > historyLimit { history.removeLast(history.count - historyLimit) }
+        saveHistory()
+    }
+
+    func deleteHistory(at offsets: IndexSet) {
+        history.remove(atOffsets: offsets)
+        saveHistory()
+    }
+
+    private func saveHistory() {
+        if let data = try? JSONEncoder().encode(history) {
+            UserDefaults.standard.set(data, forKey: Self.historyKey)
         }
     }
 

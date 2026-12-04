@@ -27,6 +27,7 @@ struct NavSheet: View {
                         }
                     }
                 }
+                if !nav.history.isEmpty { historySection }
                 waypointSection
                 gpxSection
             }
@@ -60,7 +61,9 @@ struct NavSheet: View {
             }
             ForEach(results, id: \.self) { item in
                 Button {
-                    nav.setDestination(name: item.name ?? "目的地", coordinate: item.placemark.coordinate)
+                    let name = item.name ?? "目的地"
+                    nav.setDestination(name: name, coordinate: item.placemark.coordinate)
+                    nav.addHistory(name: name, coordinate: item.placemark.coordinate)
                     dismiss()
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
@@ -99,6 +102,31 @@ struct NavSheet: View {
                 results = items
                 searchFailed = items.isEmpty
             }
+        }
+    }
+
+    // MARK: - 検索履歴
+
+    private var historySection: some View {
+        Section {
+            ForEach(nav.history, id: \.self) { dest in
+                Button {
+                    nav.setDestination(name: dest.name, coordinate: dest.coordinate)
+                    nav.addHistory(name: dest.name, coordinate: dest.coordinate)
+                    dismiss()
+                } label: {
+                    HStack {
+                        Label(dest.name, systemImage: "clock.arrow.circlepath").foregroundColor(.primary)
+                        Spacer()
+                        if let d = distanceText(to: dest.coordinate) {
+                            Text(d).font(.caption).foregroundColor(.secondary)
+                        }
+                    }
+                }
+            }
+            .onDelete { nav.deleteHistory(at: $0) }
+        } header: {
+            Text("検索履歴(タップで目的地・左スワイプで削除)")
         }
     }
 
