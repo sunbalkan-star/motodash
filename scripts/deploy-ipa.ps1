@@ -65,16 +65,40 @@ function Get-Devices($main) {
 }
 
 # 前回の状態を持ち越さないよう起動し直し、IPA は引数で読み込ませる
-Get-Process sideloadly -ErrorAction SilentlyContinue | Stop-Process -Force
-Start-Sleep 2
-Start-Process $sideloadly -ArgumentList "`"$($ipa.FullName)`""
-$deadline = (Get-Date).AddSeconds(30)
-while (-not ($main = Get-Main)) { if ((Get-Date) -gt $deadline) { throw 'Sideloadly が起動しません' }; Start-Sleep 1 }
-Start-Sleep 3
+function Start-Sideloadly {
+    Get-Process sideloadly -ErrorAction SilentlyContinue | Stop-Process -Force
+    Start-Sleep 2
+    Start-Process $sideloadly -ArgumentList "`"$($ipa.FullName)`""
+    $deadline = (Get-Date).AddSeconds(30)
+    while (-not (Get-Main)) { if ((Get-Date) -gt $deadline) { throw 'Sideloadly が起動しません' }; Start-Sleep 1 }
+    Start-Sleep 3
+}
+# Apple デバイス アプリの AppleMobileDeviceProcess は長く動いていると(スリープ復帰後など)Wi-Fi の iPhone を拾わなくなる。
+# アプリ経由で起動し直すと直る(exe を直接起動するとパッケージ外扱いで動かない)
+function Restart-AppleDeviceProcess {
+    $pkg = Get-AppxPackage AppleInc.AppleDevices
+    if (-not $pkg) { return $false }
+    Get-Process AppleMobileDeviceProcess -ErrorAction SilentlyContinue | Stop-Process -Force
+    Start-Sleep 2
+    Start-Process "shell:AppsFolder\$($pkg.PackageFamilyName)!App"
+    Start-Sleep 10
+    $true
+}
 
+Start-Sideloadly
+$restarted = $false
 $deadline = (Get-Date).AddSeconds($DeviceTimeoutSec)
 while (-not ($main = Get-Main) -or -not ($devices = @(Get-Devices $main))) {
-    if ((Get-Date) -gt $deadline) { throw 'iPhone が見つかりません(USB 接続・ロック解除・「このコンピュータを信頼」を確認)' }
+    if ((Get-Date) -gt $deadline) {
+        if (-not $restarted -and (Restart-AppleDeviceProcess)) {
+            Write-Host 'iPhone が見つからないため、Apple デバイスの接続処理を起動し直して再検索します'
+            $restarted = $true
+            Start-Sideloadly
+            $deadline = (Get-Date).AddSeconds($DeviceTimeoutSec)
+            continue
+        }
+        throw 'iPhone が見つかりません(USB 接続・ロック解除・「このコンピュータを信頼」を確認。Wi-Fi なら iPhone の画面をつけておく)'
+    }
     Start-Sleep 2
 }
 Write-Host "端末: $($devices[0])"
