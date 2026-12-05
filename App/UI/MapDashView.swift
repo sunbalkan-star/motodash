@@ -463,7 +463,10 @@ struct MapDashView: View {
             : min(2400, 500 + ride.speedKMH * 16)
         var base = speedBase
         if let fit = routeFitDistance(w: w, h: h, vy: vy, isPortrait: isPortrait) {
-            base = nearManeuver ? speedBase * 0.7 : max(fit, speedBase * 0.7)
+            // 停車中(3km/h 未満)は通常の速度連動で寄り、3〜10km/h で案内の縮尺へ連続的に移る(走り出しで跳ばない)。
+            // 走行中は次の曲がり角までを収める縮尺。近づくほど fit が小さくなり連続的に寄る。下限は速度連動の 0.7 倍
+            let t = min(1, max(0, (ride.speedKMH - stoppedKMH) / 7))
+            base = speedBase + (max(fit, speedBase * 0.7) - speedBase) * t
         }
         return min(300_000, max(150, base * zoomScale))
     }
@@ -818,8 +821,39 @@ struct MonoMapView: UIViewRepresentable {
             guard version != routeVersion else { return }
             routeVersion = version
             if let routeLine { map.removeOverlay(routeLine) }
-            routeLine = route
-            if let route { map.addOverlay(route, level: .aboveRoads) }
+            routeLine = route.map { Self.rounded($0) }
+            if let routeLine { map.addOverlay(routeLine, level: .aboveRoads) }
+        }
+
+        /// 直角などの急な曲がり角を、角の手前 20m から 2 次ベジェで丸めた線にする(緩いカーブは元のまま)。
+        /// 隣の角と重ならないよう、丸める長さは隣接する区間の 40% まで
+        static func rounded(_ line: MKPolyline) -> MKPolyline {
+            let pts = line.coordinates.map { MKMapPoint($0) }
+            guard pts.count >= 3 else { return line }
+            let perMeter = MKMapPointsPerMeterAtLatitude(line.coordinate.latitude)
+            var out = [pts[0]]
+            for i in 1..<(pts.count - 1) {
+                let a = pts[i - 1], p = pts[i], b = pts[i + 1]
+                let la = hypot(p.x - a.x, p.y - a.y), lb = hypot(b.x - p.x, b.y - p.y)
+                let r = min(20 * perMeter, la * 0.4, lb * 0.4)
+                let turn = abs(angleBetween(p.x - a.x, p.y - a.y, b.x - p.x, b.y - p.y))
+                guard la > 0, lb > 0, r > 0, turn > 25 else { out.append(p); continue }
+                let s = MKMapPoint(x: p.x + (a.x - p.x) * r / la, y: p.y + (a.y - p.y) * r / la)
+                let e = MKMapPoint(x: p.x + (b.x - p.x) * r / lb, y: p.y + (b.y - p.y) * r / lb)
+                for k in 0...8 {
+                    let t = Double(k) / 8, u = 1 - t
+                    out.append(MKMapPoint(x: u * u * s.x + 2 * u * t * p.x + t * t * e.x,
+                                          y: u * u * s.y + 2 * u * t * p.y + t * t * e.y))
+                }
+            }
+            out.append(pts[pts.count - 1])
+            let coords = out.map { $0.coordinate }
+            return MKPolyline(coordinates: coords, count: coords.count)
+        }
+
+        /// 2 本の進行ベクトルのなす角(度)
+        private static func angleBetween(_ ax: Double, _ ay: Double, _ bx: Double, _ by: Double) -> Double {
+            atan2(ax * by - ay * bx, ax * bx + ay * by) * 180 / .pi
         }
 
         func syncGPX(_ coords: [CLLocationCoordinate2D], version: Int, on map: MKMapView) {
