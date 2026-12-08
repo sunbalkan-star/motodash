@@ -430,7 +430,8 @@ struct MapDashView: View {
                 .foregroundColor(StateColor.pressure(bar))
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-            label("BAR", color: Palette.label)
+            // ダミー値の間は単位の位置に「TEST」(アンバー)を出して実測値と区別する
+            label(tpms.isDemo ? "TEST" : "BAR", color: tpms.isDemo ? Palette.amber : Palette.label)
         }
         .frame(height: 36)
     }

@@ -85,9 +85,9 @@ struct DashboardView: View {
 
                 HStack(spacing: 8) {
                     tpmsCard("FRONT", bar: frontBar, temp: frontTemp,
-                             assigned: tpms.assignments[.front] != nil, metrics: .landscape)
+                             badge: tpmsBadge(.front), metrics: .landscape)
                     tpmsCard("REAR", bar: rearBar, temp: rearTemp,
-                             assigned: tpms.assignments[.rear] != nil, metrics: .landscape)
+                             badge: tpmsBadge(.rear), metrics: .landscape)
                 }
                 .frame(width: 198 * 2 + 8)
             }
@@ -142,9 +142,9 @@ struct DashboardView: View {
             VStack(spacing: 9) {
                 HStack(spacing: 9) {
                     tpmsCard("FRONT", bar: frontBar, temp: frontTemp,
-                             assigned: tpms.assignments[.front] != nil, metrics: .portrait)
+                             badge: tpmsBadge(.front), metrics: .portrait)
                     tpmsCard("REAR", bar: rearBar, temp: rearTemp,
-                             assigned: tpms.assignments[.rear] != nil, metrics: .portrait)
+                             badge: tpmsBadge(.rear), metrics: .portrait)
                 }
                 HStack(alignment: .bottom, spacing: 9) {
                     VStack(spacing: 9) {
@@ -391,15 +391,21 @@ struct DashboardView: View {
 
     // MARK: - TPMS カード(左揃え・上下中央: 見出し行 + 値行)
 
-    private func tpmsCard(_ title: String, bar: Double?, temp: Double?, assigned: Bool,
+    /// カード見出し横の注記: ダミー値中は「テスト」、センサー未割当は「未割当」(どちらもアンバー)
+    private func tpmsBadge(_ pos: WheelPosition) -> String? {
+        if tpms.isDemo { return "テスト" }
+        return tpms.isAssigned(pos) ? nil : "未割当"
+    }
+
+    private func tpmsCard(_ title: String, bar: Double?, temp: Double?, badge: String?,
                           metrics m: Metrics) -> some View {
         let valueText = bar.map { String(format: "%.1f", $0) } ?? "-.--"
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: m.tpmsHeadGap) {
                 TireIcon(size: m.tireSize, dot: m.tireDot)
                 unitLabel(title, size: 10, color: Palette.label)
-                if !assigned {
-                    Text("未割当")
+                if let badge {
+                    Text(badge)
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundColor(Palette.amber)
                 }
