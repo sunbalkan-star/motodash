@@ -43,6 +43,28 @@ struct SnifferView: View {
                     }
                 }
 
+                Section {
+                    Picker("ダミー値", selection: $tpms.demoScenario) {
+                        ForEach(TPMSDemoScenario.allCases) { Text($0.label).tag($0) }
+                    }
+                    if tpms.isDemo {
+                        ForEach(WheelPosition.allCases, id: \.self) { pos in
+                            HStack {
+                                Text(pos == .front ? "フロント" : "リア")
+                                Spacer()
+                                Text(demoValueText(pos))
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("テスト表示(センサー無しで確認)")
+                } footer: {
+                    Text(String(format: "ダミー値の間は実センサーを無視し、カードに「テスト」と出ます。アプリを再起動するとオフに戻ります。注意 %.1f bar 未満=アンバー / 低圧 %.1f bar 未満=赤+通知。",
+                                TPMSThreshold.cautionBar, TPMSThreshold.lowBar))
+                }
+
                 Section("現在の割当") {
                     ForEach(WheelPosition.allCases, id: \.self) { pos in
                         HStack {
@@ -109,6 +131,12 @@ struct SnifferView: View {
             }
         }
         .padding(.vertical, 2)
+    }
+
+    private func demoValueText(_ pos: WheelPosition) -> String {
+        guard let r = tpms.readings[pos] else { return "-" }
+        if r.isStale { return "信号ロスト" }
+        return String(format: "%.2f bar / %.0f℃", r.pressureBar, r.temperatureC)
     }
 
     private func shortID(_ id: UUID) -> String {

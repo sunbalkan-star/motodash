@@ -67,6 +67,19 @@ final class TPMSManager: NSObject, ObservableObject {
         didSet { saveAssignments() }
     }
 
+    // MARK: ダミー値(センサー無しで表示確認。保存しない=再起動でオフ)
+    @Published var demoScenario: TPMSDemoScenario = .off {
+        didSet { if demoScenario != oldValue { startDemo() } }
+    }
+    var isDemo: Bool { demoScenario != .off }
+    private var demoTimer: Timer?
+    private var demoStarted = Date()
+
+    /// カードの「未割当」表示用。ダミー値の間は割当済み扱い
+    func isAssigned(_ position: WheelPosition) -> Bool {
+        isDemo || assignments[position] != nil
+    }
+
     private var central: CBCentralManager!
     private var lastAlertDate: [WheelPosition: Date] = [:]
 
@@ -79,6 +92,8 @@ final class TPMSManager: NSObject, ObservableObject {
         super.init()
         loadAssignments()
         central = CBCentralManager(delegate: self, queue: .main)
+        // アプリ表示中でも低圧通知をバナーで出す(デリゲートが無いと前面では表示されない)
+        UNUserNotificationCenter.current().delegate = self
     }
 
     func startScanning() {
@@ -142,7 +157,7 @@ final class TPMSManager: NSObject, ObservableObject {
         lastAlertDate[position] = Date()
 
         let content = UNMutableNotificationContent()
-        content.title = "⚠️ タイヤ空気圧 低下"
+        content.title = isDemo ? "⚠️ [テスト] タイヤ空気圧 低下" : "⚠️ タイヤ空気圧 低下"
         content.body = String(
             format: "%@: %.2f bar(閾値 %.2f bar)",
             position == .front ? "フロント" : "リア",
@@ -189,17 +204,75 @@ extension TPMSManager: CBCentralManagerDelegate {
             $0.parse(sensorID: sensorID, localName: localName, manufacturerData: mfgData)
         }).first else { return }
 
-        // 3) 割当て済みポジションに反映
+        // 3) 割当て済みポジションに反映(ダミー値の間は実センサーを無視)
+        guard !isDemo else { return }
         for (position, assignedID) in assignments where assignedID == sensorID {
-            // 同じ値を直近に反映済みなら publish しない(センサーは毎秒発信するため)
-            if let prev = readings[position],
-               prev.pressureBar == reading.pressureBar,
-               prev.temperatureC == reading.temperatureC,
-               reading.timestamp.timeIntervalSince(prev.timestamp) < readingRefreshInterval {
+            apply(reading, to: position)
+        }
+    }
+}
+
+// MARK: - 読み取り値の反映(実センサー・ダミー共通)
+
+extension TPMSManager {
+    fileprivate func apply(_ reading: TPMSReading, to position: WheelPosition) {
+        // 同じ値を直近に反映済みなら publish しない(センサーは毎秒発信するため)
+        if let prev = readings[position],
+           prev.pressureBar == reading.pressureBar,
+           prev.temperatureC == reading.temperatureC,
+           reading.timestamp.timeIntervalSince(prev.timestamp) < readingRefreshInterval {
+            return
+        }
+        readings[position] = reading
+        checkLowPressure(reading, position: position)
+    }
+
+    // MARK: ダミー値
+
+    fileprivate func startDemo() {
+        demoTimer?.invalidate()
+        demoTimer = nil
+        readings = [:]
+        lastAlertDate = [:]   // シナリオを選び直したら通知もすぐ再確認できるように
+        guard isDemo else { return }
+        demoStarted = Date()
+        demoTick()
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.demoTick() }
+        RunLoop.main.add(timer, forMode: .common)
+        demoTimer = timer
+    }
+
+    private func demoTick() {
+        let elapsed = Date().timeIntervalSince(demoStarted)
+        for pos in WheelPosition.allCases {
+            guard let v = demoScenario.values(pos, elapsed: elapsed) else {
+                // 信号ロスト: 最後の受信から staleAfter を過ぎた値を置く(実際の期限切れ判定を通す)
+                if demoScenario == .lost, readings[pos] == nil {
+                    readings[pos] = TPMSReading(
+                        sensorID: TPMSDemoScenario.sensorID(pos), pressureBar: 2.30,
+                        temperatureC: 30, batteryPercent: 87,
+                        timestamp: Date().addingTimeInterval(-TPMSReading.staleAfter - 1))
+                }
                 continue
             }
-            readings[position] = reading
-            checkLowPressure(reading, position: position)
+            // 実センサーと同じ形式のパケットを作り、パーサー経由で読み取る
+            let packet = TPMSDemoScenario.packet(bar: v.bar, temp: v.temp)
+            guard let reading = parsers.lazy.compactMap({
+                $0.parse(sensorID: TPMSDemoScenario.sensorID(pos),
+                         localName: "TPMS_DEMO", manufacturerData: packet)
+            }).first else { continue }
+            apply(reading, to: pos)
         }
+    }
+}
+
+// MARK: - 通知をアプリ表示中も出す
+
+extension TPMSManager: UNUserNotificationCenterDelegate {
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler:
+                                @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .list, .sound])
     }
 }
